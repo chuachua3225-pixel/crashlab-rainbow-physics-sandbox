@@ -1,78 +1,67 @@
-// sound.js - tiny WebAudio effects made in code: thuds, pops, a fuse
-// hiss and the boom. No audio files, so the game stays fully offline.
+// sound.js — tiny WebAudio effects made from oscillators and noise,
+// so the game needs no audio files at all.
 
-export class SoundBank {
+export class SoundKit {
   constructor() {
     this.ctx = null;
-    this.muted = false;
+    this.enabled = true;
   }
 
   ensure() {
-    if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume();
-      return;
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) this.ctx = new AC();
     }
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (AC) this.ctx = new AC();
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    return this.ctx;
   }
 
-  tone(freq, seconds, type, gain, slideTo) {
-    if (!this.ctx || this.muted) return;
-    const t = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const amp = this.ctx.createGain();
+  blip(freq, dur, type = 'square', gain = 0.06, slide = 0) {
+    if (!this.enabled) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(30, slideTo), t + seconds);
-    amp.gain.setValueAtTime(gain, t);
-    amp.gain.exponentialRampToValueAtTime(0.001, t + seconds);
-    osc.connect(amp).connect(this.ctx.destination);
-    osc.start(t);
-    osc.stop(t + seconds + 0.02);
-  }
-
-  noise(seconds, gain, low) {
-    if (!this.ctx || this.muted) return;
-    const t = this.ctx.currentTime;
-    const len = Math.floor(this.ctx.sampleRate * seconds);
-    const buffer = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = low;
-    const amp = this.ctx.createGain();
-    amp.gain.setValueAtTime(gain, t);
-    amp.gain.exponentialRampToValueAtTime(0.001, t + seconds);
-    src.connect(filter).connect(amp).connect(this.ctx.destination);
-    src.start(t);
+    osc.frequency.value = freq;
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), ctx.currentTime + dur);
+    amp.gain.setValueAtTime(gain, ctx.currentTime);
+    amp.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    osc.connect(amp).connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + dur);
   }
 
   thud(strength) {
-    const s = Math.min(1, strength / 500);
-    if (s < 0.12) return;
-    this.noise(0.09 + s * 0.08, 0.12 * s, 500 + s * 700);
-    this.tone(90 + s * 60, 0.1, 'sine', 0.1 * s, 45);
+    this.blip(70 + Math.random() * 30, 0.09, 'sine', Math.min(0.16, 0.03 + strength / 2400), -30);
   }
 
   pop() {
-    this.tone(520, 0.12, 'square', 0.06, 980);
-  }
-
-  sparkle() {
-    this.tone(880, 0.16, 'sine', 0.09, 1320);
-    setTimeout(() => this.tone(1174, 0.2, 'sine', 0.08, 1560), 70);
+    this.blip(520, 0.08, 'square', 0.05, 260);
   }
 
   boom() {
-    this.noise(0.55, 0.5, 900);
-    this.tone(120, 0.5, 'sine', 0.4, 32);
+    if (!this.enabled) return;
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const len = ctx.sampleRate * 0.4;
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+    const amp = ctx.createGain();
+    amp.gain.value = 0.32;
+    src.connect(filter).connect(amp).connect(ctx.destination);
+    src.start();
+    this.blip(58, 0.35, 'sine', 0.22, -25);
   }
 
-  launch() {
-    this.noise(0.25, 0.22, 1600);
-    this.tone(220, 0.22, 'sawtooth', 0.05, 660);
+  fanfare() {
+    const notes = [523, 659, 784, 1047];
+    notes.forEach((n, i) => setTimeout(() => this.blip(n, 0.22, 'triangle', 0.09), i * 110));
   }
 }
